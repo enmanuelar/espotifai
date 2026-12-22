@@ -1,9 +1,12 @@
+# frozen_string_literal: true
+
 module Theme
-  ACCENT     = '#77EDB4'
-  BACKGROUND = '#101417'
-  SURFACE    = '#141A1E'
-  TEXT       = '#E5EDEB'
-  MUTED      = '#94A5A8'
-  BORDER     = '#344249'
-  CYAN       = '#78C9DC'
+  ACCENT     = '#69EDAC'
+  BACKGROUND = '#0F1318'
+  SURFACE    = '#192129'
+  TEXT       = '#F1F6F7'
+  MUTED      = '#9AAEBB'
+  BORDER     = '#394753'
+  CYAN       = '#8BD6EA'
+  AMBER      = '#FFCA7A'
 end

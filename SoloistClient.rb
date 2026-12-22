@@ -38,6 +38,10 @@ class SoloistClient
     send_command('set_volume', volume: value)
   end
 
+  def seek(position_ms)
+    send_command('seek', position_ms: position_ms)
+  end
+
   def queue
     send_command('get_queue', limit: 10)
   end
