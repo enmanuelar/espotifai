@@ -353,6 +353,31 @@ class PlayerTest < Minitest::Test
     assert_equal 0, @view.selected_index
   end
 
+  def test_help_logo_is_centered_above_the_shortcuts
+    @view.help = true
+    [80, 47].each do |width|
+      lines = render(width, 19).lines(chomp: true)
+      left = (width - PlayerView::HELP_LOGO_WIDTH) / 2
+      PlayerView::HELP_LOGO.each_with_index do |line, i|
+        assert_equal ' ' * left + line, lines[i].rstrip
+      end
+      assert_includes lines[6], 'Keyboard shortcuts'
+      assert_includes lines[8], 'Play / pause'
+      assert_includes lines.last, 'Close / quit'
+    end
+  end
+
+  def test_help_uses_a_compact_heading_when_the_logo_does_not_fit
+    @view.help = true
+    [[30, 24], [80, 18]].each do |width, height|
+      screen = render(width, height)
+      assert_includes screen, 'Espotifai'
+      refute_includes screen, '______'
+      assert_includes screen, 'Play / pause'
+      assert_includes screen, 'Close / quit'
+    end
+  end
+
   def test_compact_layout_and_help
     @playback.update(snapshot.merge(item: item('歌' * 40)))
     @playback.update(queue_event(12))

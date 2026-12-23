@@ -7,6 +7,16 @@ require_relative 'record'
 class PlayerView
   include Theme
 
+  HELP_LOGO = <<~'ASCII'.lines(chomp: true).freeze
+        ______                 __  _ ____      _
+       / ____/________  ____  / /_(_) __/___ _(_)
+      / __/ / ___/ __ \/ __ \/ __/ / /_/ __ `/ /
+     / /___(__  ) /_/ / /_/ / /_/ / __/ /_/ / /
+    /_____/____/ .___/\____/\__/_/_/  \__,_/_/
+              /_/
+  ASCII
+  HELP_LOGO_WIDTH = HELP_LOGO.map(&:size).max
+
   HELP = [
     ['Space', 'Play / pause'], ['p / n', 'Previous / next track'],
     ['h/l or ←/→', 'Seek 10 seconds'], ['↑/↓ or +/-', 'Volume ±5%'],
@@ -291,11 +301,27 @@ class PlayerView
   def draw_help
     keys = @height < HELP.size ? HELP.take(8) + [['/  L', 'Search / logs'], HELP.last] : HELP
     gap = [@height - keys.size, 2].min
-    y = (@height - keys.size - gap) / 2
-    row(y, span('Keyboard shortcuts', ACCENT, bold: true), align: :center) if gap.positive?
+    space = @height - keys.size - gap
+    logo_height = 0
+    if @width >= HELP_LOGO_WIDTH && space >= HELP_LOGO.size
+      logo_height = [HELP_LOGO.size + 1, space].min
+    end
+    y = (space - logo_height) / 2
+    if logo_height.positive?
+      left = (@width - HELP_LOGO_WIDTH) / 2
+      HELP_LOGO.each_with_index do |line, i|
+        row(y + i, span(line, ACCENT, bold: true), x: left, width: HELP_LOGO_WIDTH)
+      end
+      y += logo_height
+      rule = span('─' * 11, BORDER)
+      row(y, rule, span('  Keyboard shortcuts  ', TEXT, bold: true), rule, align: :center)
+    elsif gap.positive?
+      label = @width >= 30 ? ' · Keyboard shortcuts' : ' · Shortcuts'
+      row(y, span('Espotifai', ACCENT, bold: true), span(label), align: :center)
+    end
+    x = [(@width - 44) / 2, 0].max
     keys.each_with_index do |(key, name), index|
       key, name = 'n / N', 'Next / previous match' if @search && key == 'p / n'
-      x = [(@width - 44) / 2, 0].max
       row(y + index + gap, span(key, CYAN), x:, width: @width - 2 * x)
       row(y + index + gap, span(name), x:, width: @width - 2 * x, align: :right)
     end
