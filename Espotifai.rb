@@ -1,6 +1,8 @@
 require 'socket'
 
 class Espotifai
+  LOG_PATH = 'soloist.log'.freeze
+
   attr_accessor :pid, :host, :port
 
   def initialize(host, port)
@@ -16,7 +18,7 @@ class Espotifai
       '--api-key', ENV.fetch('SOLOIST_API_KEY'),
       '--ws', "#{@host}:#{@port}",
       in: File::NULL,
-      out: 'soloist.log',
+      out: LOG_PATH,
       err: %i[child out]
     )
 

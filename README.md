@@ -72,7 +72,15 @@ The environment variable lasts for this shell session. In a new terminal, set it
 2. Open the **Connect to a device** menu and choose **Espotifai**.
 3. Check that the track title and playback progress appear in the terminal. Press **Space** to pause or resume.
 
-Use Spotify to search, pick a playlist, or add tracks to the queue. Scrolling **Up next** only changes which tracks are visible. It keeps the current song playing.
+Use Spotify to search the catalog, pick a playlist, or add tracks to the queue. **Up next** shows up to 20 upcoming tracks. Press `j` or `k` to move the highlight without interrupting playback. Press **Enter** to play the highlighted track immediately. Espotifai sends its Spotify URI to Soloist, which may change what plays next.
+
+### Search the queue
+
+Press `/` and type part of a song title or artist name. For example, `/frank` finds songs by Frank Ocean. Espotifai searches the loaded queue as you type, ignores case, and keeps the tracks in order.
+
+Press `Enter` to confirm a match without playing it. Use `n` and `N` to jump to the next and previous matches, wrapping around at either end. Press `Enter` again to play the highlighted track and exit search.
+
+While typing, `Esc` cancels the search and restores your original selection. After confirmation, `Esc` clears the search and keeps the current selection. Once you exit search, `n` skips to the next track again.
 
 ## Keyboard shortcuts
 
@@ -81,16 +89,26 @@ Use Spotify to search, pick a playlist, or add tracks to the queue. Scrolling **
 | `Space` | Play or pause |
 | `s` | Pause |
 | `p` / `n` | Previous / next track |
-| `←` / `→` | Seek backward / forward 10 seconds when the duration is known |
+| `h` / `l` or `←` / `→` | Seek backward / forward 10 seconds when the duration is known |
 | `↑` / `↓` or `+` / `-` | Raise / lower volume by 5 percentage points |
 | `m` | Mute or restore volume |
-| `j` / `k` | Scroll the queue down / up |
-| `Home` / `End` | Jump to the top / bottom of the queue |
+| `j` / `k` | Highlight the next / previous queued track |
+| `/` | Search the queue by title or artist |
+| `n` / `N` | Jump to the next / previous match after confirming a search |
+| `Enter` | Confirm a search while typing, otherwise play the highlighted track |
+| `Home` / `End` | Highlight the first / last queued track |
+| `Shift+L` | Show or hide the live Soloist log |
 | `?` | Open or close keyboard help |
-| `Esc` | Close help |
-| `q` or `Ctrl+C` | Stop playback and quit Espotifai |
+| `Esc` | Cancel or clear search, or close help or logs |
+| `q` or `Ctrl+C` | Stop playback and quit Espotifai. While typing a search, use `Ctrl+C` to quit. |
 
-Close help before using playback shortcuts. Quitting sends a stop command when connected. The Soloist process can remain running after the terminal interface closes.
+Close help or logs before using playback shortcuts. Quitting sends a stop command when connected. The Soloist process can remain running after the terminal interface closes.
+
+### View logs
+
+Press `Shift+L` from the player to follow `soloist.log` while music continues playing. The viewer shows up to 200 recent lines from the last 64 KiB of Soloist's output and errors. You can also open it after a disconnect.
+
+Use `k` or `↑` to scroll back and pause live updates. Use `j` or `↓` to scroll forward. `Home` jumps to the oldest loaded entry and `End` resumes live updates. Press `Shift+L` or `Esc` to return to the player. Lowercase `l` still seeks forward in the player.
 
 ## Troubleshooting
 
@@ -119,4 +137,4 @@ After installing the Ruby dependencies, run the tests without a Spotify account,
 bundle exec ruby test/player_test.rb
 ```
 
-The tests simulate playback events and keyboard input in a virtual terminal. They cover playback timing, queue scrolling, resizing, shortcuts, and connection states.
+The tests simulate playback events and keyboard input in a virtual terminal. They cover playback timing, queue scrolling and search, log viewing, resizing, shortcuts, and connection states.

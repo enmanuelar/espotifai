@@ -9,22 +9,23 @@ class PlayerView
 
   HELP = [
     ['Space', 'Play / pause'], ['p / n', 'Previous / next track'],
-    ['← / →', 'Seek 10 seconds'], ['↑/↓ or +/-', 'Volume ±5%'],
-    ['m', 'Mute / restore volume'], ['j / k', 'Scroll queue'],
-    ['Home / End', 'Top / bottom'], ['? / Esc', 'Close help'], ['q', 'Quit']
+    ['h/l or ←/→', 'Seek 10 seconds'], ['↑/↓ or +/-', 'Volume ±5%'],
+    ['m', 'Mute / restore volume'], ['j / k', 'Queue down / up'],
+    ['Home / End', 'First / last'], ['Enter', 'Play selection'],
+    ['/', 'Search queue'], ['L', 'Toggle logs'], ['Esc / q', 'Close / quit']
   ].freeze
 
-  attr_accessor :help
-  attr_reader :offset
+  attr_accessor :help, :notice, :search, :logs
+  attr_reader :selected_index, :offset
 
   def initialize(tui, playback)
     @tui = tui
     @playback = playback
-    @offset = @max_offset = 0
+    @selected_index = @offset = 0
   end
 
-  def scroll(offset)
-    @offset = offset.clamp(0, @max_offset)
+  def select_track(index)
+    @selected_index = index.clamp(0, [@playback.queue.size - 1, 0].max)
   end
 
   def draw(frame)
@@ -34,10 +35,11 @@ class PlayerView
     @width = frame.area.width - 2 * @margin
     frame.render_widget(@tui.block(borders: [], style: @tui.style(bg: BACKGROUND)), frame.area)
     if @width < 28 || @height < 10
-      frame.render_widget(@tui.paragraph(text: 'Resize to 30×10 • q quit'), frame.area)
+      frame.render_widget(@tui.paragraph(text: 'Resize to 30×10 • Ctrl+C quit'), frame.area)
       return
     end
     return draw_help if @help
+    return draw_logs if @logs
 
     top = @height >= 28 ? 1 : 0
     draw_header(top)
@@ -55,22 +57,26 @@ class PlayerView
     @tui.span(content: text, style: @tui.style(fg: color, modifiers: bold ? [:bold] : []))
   end
 
-  def row(y, *spans, x: 0, width: @width, align: :left)
+  def row(y, *spans, x: 0, width: @width, align: :left, bg: nil)
     area = @tui.rect(x: @margin + x, y:, width:, height: 1)
     text = @tui.line(spans:, alignment: align)
-    @frame.render_widget(@tui.paragraph(text:), area)
+    @frame.render_widget(@tui.paragraph(text:, style: @tui.style(bg:)), area)
   end
 
-  def fit(text, width)
+  def fit(text, width, from_end: false)
     text = text.to_s.gsub(/[[:cntrl:]]/, ' ')
     return text if @tui.text_width(text) <= width
 
     used = 0
-    text.each_grapheme_cluster.take_while { |c| (used += @tui.text_width(c)) < width }.join + '…'
+    clusters = from_end ? text.grapheme_clusters.reverse_each : text.each_grapheme_cluster
+    visible = clusters.take_while { |c| (used += @tui.text_width(c)) < width }
+    from_end ? '…' + visible.reverse.join : visible.join + '…'
   end
 
   def draw_header(y)
-    row(y, span('▂▅▇▃ ', ACCENT), span('Espotifai', TEXT, bold: true))
+    title = [span('▂▅▇▃ ', ACCENT), span('Espotifai', TEXT, bold: true)]
+    title << span('   L', ACCENT, bold: true) << span(' Logs', MUTED) if @width >= 54
+    row(y, *title)
     volume = @playback.volume
     meter = [span(@width < 44 ? 'Vol ' : 'Volume  ', MUTED)]
     if @width >= 50 && volume
@@ -156,47 +162,66 @@ class PlayerView
     headings = @height >= 18
     first = y + (headings ? 3 : 1)
     available = @height - first - (@height >= 18 ? 2 : 1)
-    @max_offset = [tracks.size - available, 0].max
-    scroll(@offset)
-    visible = tracks.drop(@offset).take(available)
+    # Keep the highlight visible as the queue and terminal change size.
+    select_track(@selected_index)
+    last_page = [tracks.size - available, 0].max
+    @offset = @offset.clamp(@selected_index - available + 1, [@selected_index, last_page].min)
+    visible = tracks.slice(@offset, available)
     count = "#{tracks.size} #{tracks.size == 1 ? 'track' : 'tracks'}"
-    count = "#{@offset + 1}–#{@offset + visible.size} of #{count}" if @max_offset.positive?
+    count = "#{@offset + 1}–#{@offset + visible.size} of #{count}" if tracks.size > available
     count = "#{@offset + 1}–#{@offset + visible.size} / #{tracks.size}" if count.size + 14 > @width
-    row(y, span('Up next  ', TEXT, bold: true), span('─' * [@width - 11 - count.size, 0].max, BORDER),
+    hint = !@search && @width >= 44 ? '/ Search  ' : ''
+    rule = '─' * [@width - 11 - count.size - hint.size, 0].max
+    row(y, span('Up next  ', TEXT, bold: true), span(hint, ACCENT), span(rule, BORDER),
         span("  #{count}", MUTED))
     if tracks.empty?
       row(first, span('Your queue is empty', MUTED), align: :center)
       return
     end
 
-    queue_row(first - 1, '#', 'TITLE', 'ARTIST', 'ALBUM', 'TIME', header: true) if headings
+    queue_row(first - 1, '#', 'TITLE', 'ARTIST', 'ALBUM', 'TIME', title_color: MUTED) if headings
     visible.each_with_index do |track, i|
       duration = track.duration.positive? ? time(track.duration) : '—'
-      queue_row(first + i, (@offset + i + 1).to_s, track.title, track.artists, track.album, duration)
+      index = @offset + i
+      queue_row(first + i, (index + 1).to_s, track.title, track.artists, track.album, duration,
+                selected: index == @selected_index)
     end
   end
 
-  def column(text, width, color)
+  def column(text, width, color, pattern: nil)
     value = fit(text, width - 2)
-    span(value + ' ' * (width - @tui.text_width(value)), color)
+    padding = ' ' * (width - @tui.text_width(value))
+    return [span(value + padding, color)] unless pattern && pattern.match?(value)
+
+    before, match, after = value.partition(pattern)
+    [span(before, color), span(match, AMBER, bold: true), span(after + padding, color)]
   end
 
-  def queue_row(y, number, title, artist, album, duration, header: false)
+  def queue_row(y, number, title, artist, album, duration, title_color: TEXT, selected: false)
     album_width = @width >= 96 ? @width / 4 : 0
     artist_width = @width >= 44 ? ((@width - album_width) * 0.36).round : 0
     title_width = @width - artist_width - album_width - 12
-    fields = [span(number.rjust(3) + '  ', MUTED)]
-    fields << column(title, title_width, header ? MUTED : TEXT)
-    fields << column(artist, artist_width, MUTED) if artist_width.positive?
-    fields << column(album, album_width, MUTED) if album_width.positive?
+    marker = selected ? '›' : ' '
+    fields = [span(marker + number.rjust(3) + ' ', selected ? ACCENT : MUTED, bold: selected)]
+    pattern = @search&.pattern unless number == '#'
+    fields.concat(column(title, title_width, selected ? ACCENT : title_color, pattern:))
+    fields.concat(column(artist, artist_width, MUTED, pattern:)) if artist_width.positive?
+    fields.concat(column(album, album_width, MUTED)) if album_width.positive?
     fields << span(duration.rjust(7), MUTED)
-    row(y, *fields)
+    row(y, *fields, bg: selected ? SURFACE : nil)
   end
 
   def draw_footer
+    if @notice && !@search&.editing?
+      row(@height - 1, span(fit(@notice, @width), AMBER), align: :center)
+      return
+    end
+    return draw_search if @search
+
     action = @playback.playing? ? 'Pause' : 'Play'
-    keys = [['Space', action], ['p/n', 'Prev/next'], ['←/→', 'Seek'], ['↑/↓', 'Volume'],
-            ['j/k', 'Queue'], ['?', 'Help'], ['q', 'Quit']]
+    keys = [['Space', action]]
+    keys.concat([['j/k', 'Move'], ['Enter', 'Play']]) unless @playback.queue.empty?
+    keys.concat([['p/n', 'Skip'], ['←→', 'Seek'], ['↑↓', 'Vol'], ['?', 'Help'], ['q', 'Quit']])
     while keys.size > 2 && keys.sum { |k, v| k.size + v.size + 3 } - 2 > @width
       keys.delete_at(-3)
     end
@@ -207,11 +232,69 @@ class PlayerView
     row(@height - 1, *spans, align: :center)
   end
 
+  def draw_search
+    query = @search.query
+    matches = @search.matches
+    index = matches.index(@selected_index)
+    count = if query.empty?
+              ''
+            elsif matches.empty?
+              'No matches'
+            elsif index
+              "#{index + 1}/#{matches.size}"
+            else
+              "#{matches.size} found"
+            end
+    hint = search_hint(@width - count.size)
+    width = @width - count.size - hint.size - 5
+    # Keep the newest characters and the cursor visible on narrow terminals.
+    text = fit(query, width, from_end: true)
+    prompt = query.empty? ? span(fit(' Search title or artist', width), MUTED) : span(text)
+    y = @height - 1
+    row(y, span('/', ACCENT, bold: true), prompt)
+    row(y, span(count, matches.empty? ? AMBER : ACCENT), span("  #{hint}", MUTED), align: :right)
+    @frame.set_cursor_position(@margin + 1 + @tui.text_width(text), y) if @search.editing?
+  end
+
+  def search_hint(width)
+    # Leave room for the query and cursor alongside the shortcuts.
+    if @search.matches.empty?
+      hint = @search.editing? ? 'Esc Cancel' : '/ Search  Esc Clear'
+      compact = 'Esc'
+    elsif @search.editing?
+      hint, compact = 'Enter Confirm  Esc Cancel', 'Enter Esc'
+    else
+      hint, compact = 'n/N Next/prev  Enter Play  Esc Clear', 'n/N Esc'
+    end
+    width >= hint.size + 20 ? hint : compact
+  end
+
+  def draw_logs
+    rows = @logs.visible_rows(@width, @height - 4)
+    row(0, span('Soloist logs', TEXT, bold: true), span(@width >= 44 ? '  soloist.log' : '', MUTED))
+    status = @logs.live? ? span('● LIVE', ACCENT, bold: true) : span('Ⅱ HISTORY', AMBER, bold: true)
+    row(0, status, align: :right)
+    row(1, span('─' * @width, BORDER))
+    if rows.empty?
+      row(@height / 2, span('Waiting for logs…', MUTED), align: :center)
+    else
+      rows.each_with_index do |line, i|
+        color = line.match?(/\b(error|warn|warning|failed|cannot)\b/i) ? AMBER : TEXT
+        row(i + 2, span(line, color))
+      end
+    end
+    row(@height - 2, span('─' * @width, BORDER))
+    hint = @width >= 52 ? 'j/k Scroll   Home Oldest   End Live   L/Esc Close' : 'j/k Scroll  End Live  L Back'
+    row(@height - 1, span(hint, CYAN), align: :center)
+  end
+
   def draw_help
-    gap = @height >= 14 ? 2 : 1
-    y = (@height - HELP.size - gap) / 2
-    row(y, span('Keyboard shortcuts', ACCENT, bold: true), align: :center)
-    HELP.each_with_index do |(key, name), index|
+    keys = @height < HELP.size ? HELP.take(8) + [['/  L', 'Search / logs'], HELP.last] : HELP
+    gap = [@height - keys.size, 2].min
+    y = (@height - keys.size - gap) / 2
+    row(y, span('Keyboard shortcuts', ACCENT, bold: true), align: :center) if gap.positive?
+    keys.each_with_index do |(key, name), index|
+      key, name = 'n / N', 'Next / previous match' if @search && key == 'p / n'
       x = [(@width - 44) / 2, 0].max
       row(y + index + gap, span(key, CYAN), x:, width: @width - 2 * x)
       row(y + index + gap, span(name), x:, width: @width - 2 * x, align: :right)

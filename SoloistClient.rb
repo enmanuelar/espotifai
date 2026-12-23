@@ -3,6 +3,9 @@ require 'async/http/endpoint'
 require 'async/websocket/client'
 
 class SoloistClient
+  QUEUE_LIMIT = 20
+  QUEUE_BROADCAST_LIMIT = 10
+
   attr_reader :connection
 
   def initialize(url)
@@ -14,8 +17,8 @@ class SoloistClient
     @connection.close
   end
 
-  def play
-    send_command('play')
+  def play(uri: nil)
+    uri ? send_command('play', uri:) : send_command('play')
   end
 
   def pause
@@ -43,7 +46,8 @@ class SoloistClient
   end
 
   def queue
-    send_command('get_queue', limit: 10)
+    @queue_pending = true
+    send_command('get_queue', limit: QUEUE_LIMIT)
   end
 
   def get_state
@@ -51,7 +55,17 @@ class SoloistClient
   end
 
   def read
-    @connection.read&.to_h
+    event = @connection.read&.to_h
+    case event&.dig(:type)
+    when 'queue_changed'
+      # Soloist caps broadcasts at 10 and uses the same event for get_queue replies.
+      refresh = !@queue_pending && event[:upcoming]&.size == QUEUE_BROADCAST_LIMIT
+      @queue_pending = false
+      queue if refresh
+    when 'error'
+      @queue_pending = false
+    end
+    event
   end
 
   def send_command(command, **params)
