@@ -6,25 +6,41 @@ require_relative 'playback'
 require_relative 'player_view'
 require_relative 'queue_search'
 require_relative 'log_viewer'
+require_relative 'key_prompt'
 
 class Player
   CONNECTION_ERRORS = [IOError, SystemCallError, Protocol::WebSocket::Error].freeze
 
-  def initialize(client, tui, log_path: Espotifai::LOG_PATH)
+  def initialize(client, tui, log_path: Espotifai::LOG_PATH, soloist: nil, session_state: nil)
     @client = client
+    @soloist = soloist
     @log_path = log_path
     @playback = Playback.new
+    @attached = !session_state.nil?
+    @playback.update(session_state) if @attached
     @view = PlayerView.new(tui, @playback)
     @tui = tui
   end
 
   def run(task)
     listener = task.async do
-      refresh
+      @attached ? @client.queue : refresh
       while (event = @client.read)
         previous = @playback.track
         @playback.update(event)
-        @view.notice = "Soloist · #{event[:message]}" if event[:type] == 'error'
+        if event[:type] == 'error'
+          if Espotifai.key_error?([event[:code], event[:message]].join(' '))
+            if @attached
+              @view.notice = 'Existing Soloist rejected its key. Change it with , and restart Soloist.'
+              @dirty = true
+              next
+            end
+            @invalid_key = true
+            break
+          end
+          message = @soloist&.safe_message(event[:message]) || 'Command failed'
+          @view.notice = "Soloist · #{message}"
+        end
         if @view.search && event[:type] == 'queue_changed'
           update_search(@view.search.query)
         elsif !@view.search && previous != @playback.track
@@ -39,6 +55,10 @@ class Player
     end
 
     loop do
+      break :invalid if @invalid_key
+      failure = @soloist&.failure
+      break failure if failure
+
       @dirty = true if @view.logs&.refresh
       second = @playback.position / 1000
       if @dirty || @second != second
@@ -53,6 +73,9 @@ class Player
 
         if @view.search&.editing?
           edit_search(event)
+        elsif event.code == ','
+          replacement = change_key
+          break replacement if replacement
         else
           break if event.code == 'q'
 
@@ -67,10 +90,22 @@ class Player
     end
   ensure
     listener&.stop
-    @client.stop unless @playback.status == 'disconnected'
+    @client.stop unless @attached || @playback.status == 'disconnected'
   end
 
   private
+
+  def change_key
+    replacement = KeyPrompt.new(@tui).read(@attached ? :attached : :change)
+    return replacement unless @attached && replacement.is_a?(String)
+
+    @soloist.setup(replacement)
+    @view.notice = 'Key saved locally. Restart Soloist to apply it.'
+    nil
+  rescue Espotifai::StartupError, SystemCallError, IOError
+    @view.notice = 'Could not save key. Check your local Soloist installation.'
+    nil
+  end
 
   def refresh
     @client.get_state
@@ -187,15 +222,75 @@ class Player
   end
 end
 
-if $PROGRAM_NAME == __FILE__
-  host = '127.0.0.1'
-  port = 9090
-  Espotifai.new(host, port).start
+class Application
+  def initialize(tui, soloist)
+    @tui = tui
+    @soloist = soloist
+  end
 
-  Async do |task|
-    client = SoloistClient.new("http://#{host}:#{port}")
-    RatatuiRuby.run { |tui| Player.new(client, tui).run(task) }
+  def run
+    return play(attach: true) if @soloist.port_in_use?
+
+    @soloist.check_installation
+    action = @soloist.configured? ? :start : :missing
+    loop do
+      case action
+      when :missing, :invalid
+        action = KeyPrompt.new(@tui).read(action)
+      when :expired
+        raise Espotifai::StartupError, Espotifai::EXPIRED
+      when :start, String
+        action = session(action)
+      else
+        return
+      end
+    end
+  end
+
+  private
+
+  def session(action)
+    @soloist.setup(action) if action.is_a?(String)
+    @soloist.start
+    play(attach: false)
+  rescue Espotifai::InvalidKey
+    :invalid
   ensure
-    client&.close
+    @soloist.stop
+  end
+
+  def play(attach:)
+    Sync do |task|
+      client = nil
+      url = "http://#{@soloist.host}:#{@soloist.port}"
+      if attach
+        begin
+          state = task.with_timeout(2) do
+            client = SoloistClient.new(url)
+            client.session_state
+          end
+        rescue Async::TimeoutError, Protocol::HTTP::Error, IOError, SystemCallError, JSON::ParserError, TypeError
+          state = nil
+        end
+        unless state
+          raise Espotifai::StartupError, "Port #{@soloist.port} is in use, but Soloist did not respond."
+        end
+      else
+        client = SoloistClient.new(url)
+      end
+      Player.new(client, @tui, soloist: @soloist, session_state: state).run(task)
+    ensure
+      client&.close
+    end
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  begin
+    RatatuiRuby.run { |tui| Application.new(tui, Espotifai.new('127.0.0.1', 9090)).run }
+  rescue Espotifai::StartupError => e
+    abort e.message
+  rescue *Player::CONNECTION_ERRORS
+    abort 'Could not launch or connect to Soloist. Check its permissions and soloist.log.'
   end
 end

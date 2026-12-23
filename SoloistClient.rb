@@ -54,6 +54,26 @@ class SoloistClient
     send_command('get_state')
   end
 
+  # Verify an existing listener on the same socket the player will use. Soloist
+  # can send auth_state first, even when there is no paired Spotify account.
+  def session_state
+    get_state
+    8.times do
+      event = @connection.read&.parse
+      case event
+      in { type: 'auth_state', logged_in: true | false }
+        return event
+      in { type: 'playback_state', status: String }
+        return event
+      in { type: String }
+        next
+      else
+        return nil
+      end
+    end
+    nil
+  end
+
   def read
     event = @connection.read&.to_h
     case event&.dig(:type)

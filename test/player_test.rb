@@ -357,8 +357,8 @@ class PlayerTest < Minitest::Test
     @view.help = true
     [80, 47].each do |width|
       lines = render(width, 19).lines(chomp: true)
-      left = (width - PlayerView::HELP_LOGO_WIDTH) / 2
-      PlayerView::HELP_LOGO.each_with_index do |line, i|
+      left = (width - Theme::LOGO_WIDTH) / 2
+      Theme::LOGO.each_with_index do |line, i|
         assert_equal ' ' * left + line, lines[i].rstrip
       end
       assert_includes lines[6], 'Keyboard shortcuts'

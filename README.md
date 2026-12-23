@@ -47,24 +47,25 @@ chmod +x ../soloist
 ls -l ../soloist
 ```
 
-### 3. Set the API key and start Espotifai
+### 3. Start Espotifai and set up the API key
 
-In Bash or Zsh, run the following commands. Paste your **Soloist device API key** when prompted and press Enter. The input stays hidden and the key stays out of shell history.
+Run Espotifai from the checkout. If Soloist is already listening on `127.0.0.1:9090`, Espotifai checks its WebSocket response and connects to that session. This skips local installation and API key checks and leaves the existing log untouched.
 
-```sh
-printf 'Paste your Soloist API key and press Enter '
-read -rs SOLOIST_API_KEY
-printf '\n'
-export SOLOIST_API_KEY
-```
-
-Start the player in the same terminal.
+If the port is free, Espotifai starts `../soloist`. Use a current build with the `setup-api-key` command.
 
 ```sh
 bundle exec ruby main.rb
 ```
 
-The environment variable lasts for this shell session. In a new terminal, set it again before launching. Espotifai reads the environment directly and does not load a `.env` file. Keep your key out of the repository. The launcher passes the key to Soloist as a command-line argument, so take care when sharing process listings.
+When starting a new session without a key, paste your **Soloist device API key** into the setup screen and press `Enter`. The input stays hidden. Use `Ctrl+U` to clear it or `Esc` to cancel. Once configured, Espotifai skips this screen unless Soloist reports a missing or rejected key.
+
+**Change your key** by pressing `,` in the player. The field always starts empty. Press `Esc` to return without changes. Saving restarts a Soloist process launched by Espotifai and interrupts playback. When connected to an existing session, saving updates the local credential for the next Soloist start. Espotifai leaves that session running and never sends the key over its WebSocket. You may need to select Espotifai again in Spotify. Soloist can report a rejected key after saving, in which case Espotifai asks for a replacement.
+
+#### How the key is handled
+
+Espotifai sends new keys to `soloist setup-api-key` through standard input. It keeps them out of command arguments, shell history, environment variables, and project files. Soloist stores its credential on disk in its user data directory. Espotifai restricts the saved credential to the current user (mode `0600`). File permissions do not encrypt the credential. Protect your account and backups.
+
+An existing `SOLOIST_API_KEY` environment variable still works if there is no saved key. A saved key takes precedence. To stop using a previous export, run `unset SOLOIST_API_KEY` and remove the export from your shell configuration if present.
 
 ### 4. Start listening
 
@@ -98,11 +99,12 @@ While typing, `Esc` cancels the search and restores your original selection. Aft
 | `Enter` | Confirm a search while typing, otherwise play the highlighted track |
 | `Home` / `End` | Highlight the first / last queued track |
 | `Shift+L` | Show or hide the live Soloist log |
+| `,` | Open API key settings |
 | `?` | Open or close keyboard help |
 | `Esc` | Cancel or clear search, or close help or logs |
-| `q` or `Ctrl+C` | Stop playback and quit Espotifai. While typing a search, use `Ctrl+C` to quit. |
+| `q` or `Ctrl+C` | Quit Espotifai. While typing a search, use `Ctrl+C` to quit. |
 
-Close help or logs before using playback shortcuts. Quitting sends a stop command when connected. The Soloist process can remain running after the terminal interface closes.
+Close help or logs before using playback shortcuts. When you quit, Espotifai stops a Soloist process it launched. If you connected to a running session, quitting disconnects the UI and leaves playback running.
 
 ### View logs
 
@@ -112,7 +114,7 @@ Use `k` or `↑` to scroll back and pause live updates. Use `j` or `↓` to scro
 
 ## Troubleshooting
 
-Espotifai starts Soloist on `127.0.0.1:9090` and waits up to 10 seconds for it to accept connections. Check the latest startup log **before restarting**, since each launch overwrites it.
+Espotifai waits up to two seconds for an existing listener on `127.0.0.1:9090` to respond as Soloist. When starting a new Soloist process, it waits up to 10 seconds for startup and overwrites `soloist.log`.
 
 ```sh
 tail -n 40 soloist.log
@@ -120,7 +122,9 @@ tail -n 40 soloist.log
 
 | Symptom | What to check |
 | --- | --- |
-| `key not found: "SOLOIST_API_KEY"` | Set and export the key in the same shell that runs `bundle exec ruby main.rb`. |
+| API key rejected | Enter a current Soloist device key from the Spotify developer dashboard. The setup screen accepts a single key without spaces. |
+| Soloist has expired | Download a current build from Spotify, replace `../soloist`, and ensure it is executable. Your key is stored separately. |
+| Port 9090 is in use, but Soloist did not respond | Check that the service on this port is Soloist with its WebSocket API enabled. If it is still starting, reopen Espotifai once it is ready. |
 | `No such file or directory` or `Permission denied` for Soloist | Run `pwd` and `ls -l ../soloist`. Check the folder layout, filename, and executable permission. |
 | `Soloist startup timed out` or another session is running | Check `soloist.log` for the cause. Close any previous Soloist instance using the same data directory and confirm port 9090 is free before restarting. |
 | Espotifai is missing from Spotify’s device list | Check the device key and Soloist startup log. Confirm both devices are on the same network and local network access is enabled for Spotify. |
@@ -134,7 +138,7 @@ Git ignores `soloist.log`. Review it before sharing, since it can contain local 
 After installing the Ruby dependencies, run the tests without a Spotify account, API key, or Soloist executable.
 
 ```sh
-bundle exec ruby test/player_test.rb
+bundle exec ruby -Itest -e 'Dir["test/*_test.rb"].sort.each { |file| require_relative file }'
 ```
 
-The tests simulate playback events and keyboard input in a virtual terminal. They cover playback timing, queue scrolling and search, log viewing, resizing, shortcuts, and connection states.
+The tests simulate playback events and keyboard input in a virtual terminal. They cover playback timing, queue scrolling and search, log viewing, resizing, shortcuts, and connection states. The settings tests use a temporary fake Soloist executable and dummy keys.

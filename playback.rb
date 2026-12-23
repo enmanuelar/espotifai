@@ -34,6 +34,8 @@ class Playback
   def update(event, now: clock)
     @volume = event[:volume].clamp(0, 100) if event[:volume]
     case event[:type]
+    when 'auth_state'
+      @status = 'idle' if @status == 'connecting' && !event[:logged_in]
     when 'playback_state', 'track_changed'
       @track = Track.from(event[:item])
       @status = event[:status] || (@status == 'connecting' ? 'idle' : @status)

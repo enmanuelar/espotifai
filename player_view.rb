@@ -7,22 +7,12 @@ require_relative 'record'
 class PlayerView
   include Theme
 
-  HELP_LOGO = <<~'ASCII'.lines(chomp: true).freeze
-        ______                 __  _ ____      _
-       / ____/________  ____  / /_(_) __/___ _(_)
-      / __/ / ___/ __ \/ __ \/ __/ / /_/ __ `/ /
-     / /___(__  ) /_/ / /_/ / /_/ / __/ /_/ / /
-    /_____/____/ .___/\____/\__/_/_/  \__,_/_/
-              /_/
-  ASCII
-  HELP_LOGO_WIDTH = HELP_LOGO.map(&:size).max
-
   HELP = [
     ['Space', 'Play / pause'], ['p / n', 'Previous / next track'],
     ['h/l or ←/→', 'Seek 10 seconds'], ['↑/↓ or +/-', 'Volume ±5%'],
     ['m', 'Mute / restore volume'], ['j / k', 'Queue down / up'],
     ['Home / End', 'First / last'], ['Enter', 'Play selection'],
-    ['/', 'Search queue'], ['L', 'Toggle logs'], ['Esc / q', 'Close / quit']
+    ['/', 'Search queue'], ['L / ,', 'Logs / API key'], ['Esc / q', 'Close / quit']
   ].freeze
 
   attr_accessor :help, :notice, :search, :logs
@@ -86,6 +76,7 @@ class PlayerView
   def draw_header(y)
     title = [span('▂▅▇▃ ', ACCENT), span('Espotifai', TEXT, bold: true)]
     title << span('   L', ACCENT, bold: true) << span(' Logs', MUTED) if @width >= 54
+    title << span('   ,', ACCENT, bold: true) << span(' Settings', MUTED) if @width >= 68
     row(y, *title)
     volume = @playback.volume
     meter = [span(@width < 44 ? 'Vol ' : 'Volume  ', MUTED)]
@@ -299,20 +290,14 @@ class PlayerView
   end
 
   def draw_help
-    keys = @height < HELP.size ? HELP.take(8) + [['/  L', 'Search / logs'], HELP.last] : HELP
+    keys = @height < HELP.size ? HELP.take(8) + [['/ L ,', 'Search / logs / key'], HELP.last] : HELP
     gap = [@height - keys.size, 2].min
     space = @height - keys.size - gap
-    logo_height = 0
-    if @width >= HELP_LOGO_WIDTH && space >= HELP_LOGO.size
-      logo_height = [HELP_LOGO.size + 1, space].min
-    end
-    y = (space - logo_height) / 2
-    if logo_height.positive?
-      left = (@width - HELP_LOGO_WIDTH) / 2
-      HELP_LOGO.each_with_index do |line, i|
-        row(y + i, span(line, ACCENT, bold: true), x: left, width: HELP_LOGO_WIDTH)
-      end
-      y += logo_height
+    header = logo_height(@width, space)
+    y = (space - header) / 2
+    if header.positive?
+      draw_logo(@frame, y)
+      y += header
       rule = span('─' * 11, BORDER)
       row(y, rule, span('  Keyboard shortcuts  ', TEXT, bold: true), rule, align: :center)
     elsif gap.positive?
